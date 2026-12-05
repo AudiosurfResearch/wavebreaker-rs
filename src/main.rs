@@ -36,13 +36,16 @@ use figment::{
 use fred::{clients::Pool as RedisPool, prelude::*, types::config::Config as RedisConfig};
 use meilisearch_sdk::client::Client as MeiliClient;
 use musicbrainz_rs::client::MusicBrainzClient;
-use sentry::integrations::tower::NewSentryLayer;
+use sentry::integrations::{
+    tower::NewSentryLayer,
+    tracing::{LogLayer, SpanLayer},
+};
 use serde::Deserialize;
 use steam_openid::SteamOpenId;
 use steam_rs::Steam;
 use tokio_cron_scheduler::{Job, JobScheduler};
 use tower::ServiceBuilder;
-use tracing::{debug, error, info, warn};
+use tracing::{debug, error, info, level_filters::LevelFilter, warn};
 use tracing_appender::rolling::{RollingFileAppender, Rotation};
 use tracing_subscriber::{
     fmt::writer::MakeWriterExt, layer::SubscriberExt, util::SubscriberInitExt, Layer,
@@ -208,7 +211,6 @@ fn main() -> anyhow::Result<()> {
         let guard = sentry::init(
             sentry::ClientOptions::new()
                 .dsn(dsn)
-                .enable_logs(wavebreaker_config.external.sentry_logs.unwrap_or(true))
                 .traces_sample_rate(
                     wavebreaker_config
                         .external
@@ -236,6 +238,12 @@ fn main() -> anyhow::Result<()> {
         .expect("Initializing logging failed");
     let (non_blocking, _guard) = tracing_appender::non_blocking(file_appender);
 
+    let sentry_log_layer = if wavebreaker_config.external.sentry_logs.unwrap_or(true) {
+        Some(LogLayer::new().with_filter(LevelFilter::INFO))
+    } else {
+        None
+    };
+
     tracing_subscriber::registry()
         .with(
             tracing_subscriber::fmt::layer()
@@ -248,7 +256,8 @@ fn main() -> anyhow::Result<()> {
                     }),
                 ),
         )
-        .with(sentry::integrations::tracing::layer().enable_span_attributes())
+        .with(SpanLayer::new().with_filter(LevelFilter::INFO))
+        .with(sentry_log_layer)
         .init();
 
     debug!("Start init");
