@@ -239,7 +239,11 @@ fn main() -> anyhow::Result<()> {
     let (non_blocking, _guard) = tracing_appender::non_blocking(file_appender);
 
     let sentry_log_layer = if wavebreaker_config.external.sentry_logs.unwrap_or(true) {
-        Some(LogLayer::new().with_filter(LevelFilter::INFO))
+        Some(
+            LogLayer::new()
+                .enable_span_attributes()
+                .with_filter(LevelFilter::INFO),
+        )
     } else {
         None
     };
