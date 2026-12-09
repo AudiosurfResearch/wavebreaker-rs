@@ -4,7 +4,7 @@ use diesel::{associations::HasTable, prelude::*};
 use diesel_async::RunQueryDsl;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
-use tracing::{error, info, instrument, Instrument};
+use tracing::{error, info, instrument, Instrument, Span};
 
 use crate::{
     models::{
@@ -230,7 +230,7 @@ pub async fn send_ride(
 
     info!("Score received");
 
-    let song = songs
+    let song: Song = songs
         .find(payload.song_id)
         .first::<Song>(&mut conn)
         .await
@@ -316,12 +316,23 @@ pub async fn send_ride(
 
     // Add MusicBrainz metadata, if no extra metadata exists already
     // we're doing this here because we need the song length to search for the recording
-    if let Err(e) = song
-        .auto_add_metadata(payload.song_length * 10, &mut conn, &state.musicbrainz)
-        .await
-    {
-        error!("Failed to add metadata for song: {}", e);
-    }
+    // also we're spawning a task so this doesn't block the response for 6 seconds!!
+    // TODO: ...is this the correct way to go about tracing here??
+    let current_span = Span::current();
+    tokio::spawn(async move {
+        if let Err(e) = song
+            .auto_add_metadata(
+                payload.song_length * 10,
+                &mut conn,
+                &state.musicbrainz,
+                &current_span,
+            )
+            .await
+        {
+            sentry::integrations::anyhow::capture_anyhow(&e);
+            error!("Failed to add metadata for song: {}", e);
+        }
+    });
 
     // TODO: Implement dethrone notifications
     Ok(Xml(SendRideResponse {

@@ -5,7 +5,7 @@ use meilisearch_sdk::client::Client as MeiliClient;
 use musicbrainz_rs::client::MusicBrainzClient;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
-use tracing::debug;
+use tracing::{debug, info, instrument};
 use utoipa::ToSchema;
 
 use crate::{
@@ -208,11 +208,13 @@ impl Song {
     ///
     /// # Errors
     /// Fails on database error or if the MusicBrainz lookup fails.
+    #[instrument(skip(self, conn, musicbrainz), fields(song.id = self.id, song.title = self.title, song.artist = self.artist), follows_from = [cause])]
     pub async fn auto_add_metadata(
         &self,
         duration: i32,
         conn: &mut AsyncPgConnection,
         musicbrainz: &MusicBrainzClient,
+        cause: &tracing::Span,
     ) -> anyhow::Result<()> {
         use crate::util::musicbrainz::lookup_metadata;
 
@@ -225,6 +227,7 @@ impl Song {
         if extra_info.is_none() {
             let metadata = lookup_metadata(self, duration, musicbrainz).await?;
             if metadata.is_none() {
+                info!("No metadata found");
                 return Ok(());
             }
 
@@ -232,6 +235,8 @@ impl Song {
                 .values((metadata, extra_song_info::song_id.eq(self.id)))
                 .execute(conn)
                 .await?;
+        } else {
+            info!("Metadata already exists");
         }
 
         Ok(())
