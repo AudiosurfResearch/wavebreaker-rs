@@ -94,7 +94,15 @@ pub async fn verify_token(
     let stored_session: StoredSession = serde_json::from_value(stored_session_json)?;
 
     // Get info needed to translate the session info at rest to a regular Session
-    let player = players.find(stored_session.player_id).first(conn).await?;
+    let player: Player = players.find(stored_session.player_id).first(conn).await?;
+
+    sentry::configure_scope(|scope| {
+        scope.set_user(Some(sentry::User {
+            id: Some(player.id.to_string()),
+            username: Some(player.username.to_string()),
+            ..Default::default()
+        }));
+    });
 
     Ok(Session {
         player,

@@ -242,6 +242,12 @@ where
             |public_error_message| public_error_message,
         );
 
+        if let Some(ref error) = self.error {
+            if status == StatusCode::INTERNAL_SERVER_ERROR {
+                sentry::integrations::anyhow::capture_anyhow(&error);
+            }
+        }
+
         let internal_error = if EXPOSE_INTERNAL_ERROR {
             self.error.map(|err| RouteInternalErrorOutput {
                 name: format!("{err}"),

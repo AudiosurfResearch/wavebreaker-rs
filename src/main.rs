@@ -18,10 +18,10 @@ pub mod models;
 pub mod schema;
 mod util;
 
-use std::{io::stdout, mem, sync::Arc};
+use std::{io::stdout, sync::Arc};
 
 use anyhow::{anyhow, Context};
-use axum::{body::Body, http::Request, Router};
+use axum::Router;
 use clap::Parser;
 use diesel::pg::Pg;
 use diesel_async::{
@@ -37,7 +37,7 @@ use fred::{clients::Pool as RedisPool, prelude::*, types::config::Config as Redi
 use meilisearch_sdk::client::Client as MeiliClient;
 use musicbrainz_rs::client::MusicBrainzClient;
 use sentry::integrations::{
-    tower::NewSentryLayer,
+    tower::{NewSentryLayer, SentryHttpLayer},
     tracing::{LogLayer, SpanLayer},
 };
 use serde::Deserialize;
@@ -196,7 +196,11 @@ fn make_router(state: AppState) -> Router {
         .nest("/as", routes_as(&state.config.radio.cgr_location))
         .nest("/api", api_router)
         .merge(Scalar::with_url("/api/docs", openapi))
-        .layer(ServiceBuilder::new().layer(NewSentryLayer::<Request<Body>>::new_from_top()))
+        .layer(
+            ServiceBuilder::new()
+                .layer(NewSentryLayer::new_from_top())
+                .layer(SentryHttpLayer::new().enable_transaction()),
+        )
         .with_state(state)
 }
 
@@ -207,8 +211,9 @@ fn main() -> anyhow::Result<()> {
         .extract()
         .context("Config should be valid!")?;
 
+    let _guard;
     if let Some(dsn) = &wavebreaker_config.external.sentry_dsn {
-        let guard = sentry::init(
+        _guard = sentry::init(
             sentry::ClientOptions::new()
                 .dsn(dsn)
                 .traces_sample_rate(
@@ -226,9 +231,6 @@ fn main() -> anyhow::Result<()> {
                 .attach_stacktrace(true)
                 .maybe_release(sentry::release_name!()),
         );
-        // the guard would be dropped if i didn't do this. that would be Bad
-        // also, sentry docs say this is "permissible"
-        mem::forget(guard);
     }
 
     let file_appender = RollingFileAppender::builder()

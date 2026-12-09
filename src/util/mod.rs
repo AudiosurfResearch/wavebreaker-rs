@@ -1,4 +1,5 @@
 pub mod errors;
+pub mod game_auth;
 pub mod game_types;
 pub mod meilisearch;
 pub mod modifiers;

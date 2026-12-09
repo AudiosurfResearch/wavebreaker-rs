@@ -1,4 +1,4 @@
-use axum::{extract::State, Form};
+use axum::{extract::State, http::StatusCode, Form};
 use axum_serde::Xml;
 use diesel::{ExpressionMethods, QueryDsl};
 use diesel_async::RunQueryDsl;
@@ -11,6 +11,7 @@ use crate::{
     models::players::{NewPlayer, Player},
     util::{
         errors::{IntoRouteError, RouteError},
+        game_auth::SteamAuthForm,
         game_types::split_x_separated,
         steam::ticket_auth,
     },
@@ -55,7 +56,10 @@ pub async fn login_steam(
 ) -> Result<Xml<LoginSteamResponse>, RouteError> {
     let steam_player = ticket_auth(&payload.ticket, &state.steam_api, &state.redis)
         .await
-        .http_internal_error("Failed to authenticate with Steam")?;
+        .http_error(
+            "Failed to authenticate with Steam",
+            StatusCode::UNAUTHORIZED,
+        )?;
     tracing::Span::current().record("steam_id", steam_player.0);
 
     info!("Login requested");
@@ -76,6 +80,14 @@ pub async fn login_steam(
     .create_or_update(&mut conn, &state.redis)
     .await?;
 
+    sentry::configure_scope(|scope| {
+        scope.set_user(Some(sentry::User {
+            id: Some(player.id.to_string()),
+            username: Some(player.username.to_string()),
+            ..Default::default()
+        }));
+    });
+
     Ok(Xml(LoginSteamResponse {
         status: "allgood".to_owned(),
         user_id: player.id,
@@ -87,7 +99,6 @@ pub async fn login_steam(
 
 #[derive(Deserialize)]
 pub struct SteamSyncRequest {
-    ticket: String,
     snums: String,
 }
 
@@ -105,14 +116,10 @@ pub struct SteamSyncResponse {
 /// - The response fails to serialize
 /// - Authenticating with Steam fails
 /// - Something goes wrong with the database
-#[instrument(
-    skip_all,
-    err(Debug),
-    fields(player, steam_friend_count, found_friend_count)
-)]
+#[instrument(skip_all, err(Debug), fields(steam_friend_count, found_friend_count))]
 pub async fn steam_sync(
     State(state): State<AppState>,
-    Form(payload): Form<SteamSyncRequest>,
+    SteamAuthForm { payload, player }: SteamAuthForm<SteamSyncRequest>,
 ) -> Result<Xml<SteamSyncResponse>, RouteError> {
     //Split the string of steam account numbers into a vector
     //Validating before the steam auth request, because if this is invalid anyway then we don't care about the request
@@ -120,14 +127,7 @@ pub async fn steam_sync(
     let friend_nums: Vec<i32> =
         split_x_separated(&payload.snums).http_status_error(axum::http::StatusCode::BAD_REQUEST)?;
 
-    let steam_player = ticket_auth(&payload.ticket, &state.steam_api, &state.redis)
-        .await
-        .http_internal_error("Failed to authenticate with Steam")?;
     let mut conn = state.db.get().await?;
-
-    let player: Player = Player::find_by_steam_id(steam_player)
-        .first::<Player>(&mut conn)
-        .await?;
 
     //Get all friends
     let friends = players
@@ -136,7 +136,6 @@ pub async fn steam_sync(
         .await?;
 
     tracing::Span::current()
-        .record("player", player.id)
         .record("steam_friend_count", friend_nums.len())
         .record("found_friend_count", friends.len());
 

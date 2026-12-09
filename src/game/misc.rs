@@ -12,14 +12,12 @@ use crate::{
         scores::Score,
         shouts::{NewShout, Shout},
     },
-    util::{errors::RouteError, game_types::join_x_separated, steam::ticket_auth},
+    util::{errors::RouteError, game_auth::SteamAuthForm, game_types::join_x_separated},
     AppState,
 };
 
 #[derive(Deserialize)]
-pub struct CustomNewsRequest {
-    ticket: String,
-}
+pub struct CustomNewsRequest {}
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename = "RESULTS")]
@@ -32,21 +30,12 @@ pub struct CustomNewsResponse {
 ///
 /// # Errors
 /// This fails if the response fails to serialize
-#[instrument(skip_all, fields(player))]
+#[instrument(skip_all)]
 pub async fn get_custom_news(
-    State(state): State<AppState>,
-    Form(payload): Form<CustomNewsRequest>,
+    State(_): State<AppState>,
+    SteamAuthForm { payload: _, player }: SteamAuthForm<CustomNewsRequest>,
 ) -> Result<Xml<CustomNewsResponse>, RouteError> {
-    let steam_player = ticket_auth(&payload.ticket, &state.steam_api, &state.redis).await?;
-
-    let mut conn = state.db.get().await?;
-
-    let player: Player = Player::find_by_steam_id(steam_player)
-        .first::<Player>(&mut conn)
-        .await?;
-
-    tracing::Span::current().record("player", player.id);
-
+    // TODO: Fill this in with proper news/info
     Ok(Xml(CustomNewsResponse {
         text: format!(
             "Hi, {}!\n\nWelcome to wavebreaker-rs,\nthe next generation of Wavebreaker!",
@@ -56,7 +45,7 @@ pub async fn get_custom_news(
 }
 
 #[derive(Deserialize)]
-pub struct GetShoutsRequest {
+pub struct FetchTrackShapeRequest {
     ridd: i32,
 }
 
@@ -70,7 +59,7 @@ pub struct GetShoutsRequest {
 #[instrument(skip_all, fields(ride_id = payload.ridd))]
 pub async fn fetch_track_shape(
     State(state): State<AppState>,
-    Form(payload): Form<GetShoutsRequest>,
+    Form(payload): Form<FetchTrackShapeRequest>,
 ) -> Result<String, RouteError> {
     use crate::schema::scores::dsl::*;
 
@@ -107,10 +96,7 @@ async fn shouts_to_string(
         .load::<(Shout, Player)>(conn)
         .await?;
     if shouts_with_player.is_empty() {
-        return Ok(
-            "This song has no shouts yet. Let's change that!\n'Cause we're gonna shout it loud!"
-                .to_owned(),
-        );
+        return Ok("This song has no shouts yet. Let's change that!\nSomebody scream!!".to_owned());
     }
 
     let mut shout_string = String::new();
@@ -147,7 +133,6 @@ pub async fn fetch_shouts(
 
 #[derive(Deserialize)]
 pub struct SendShoutRequest {
-    ticket: String,
     #[serde(rename = "songid")]
     song_id: i32,
     shout: String,
@@ -159,20 +144,12 @@ pub struct SendShoutRequest {
 /// This fails if:
 /// - The response fails to serialize
 /// - Something is wrong with the database
-#[instrument(skip_all, err(Debug), fields(player, song_id = payload.song_id))]
+#[instrument(skip_all, err(Debug), fields(song_id = payload.song_id))]
 pub async fn send_shout(
     State(state): State<AppState>,
-    Form(payload): Form<SendShoutRequest>,
+    SteamAuthForm { payload, player }: SteamAuthForm<SendShoutRequest>,
 ) -> Result<String, RouteError> {
-    let steam_player = ticket_auth(&payload.ticket, &state.steam_api, &state.redis).await?;
-
     let mut conn = state.db.get().await?;
-
-    let player: Player = Player::find_by_steam_id(steam_player)
-        .first::<Player>(&mut conn)
-        .await?;
-
-    tracing::Span::current().record("player", player.id);
 
     let shout = NewShout::new(payload.song_id, player.id, &payload.shout);
     shout.insert(&mut conn).await?;

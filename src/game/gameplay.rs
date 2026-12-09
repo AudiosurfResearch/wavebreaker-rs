@@ -1,4 +1,4 @@
-use axum::{extract::State, http::StatusCode, Form};
+use axum::{extract::State, http::StatusCode};
 use axum_serde::Xml;
 use diesel::{associations::HasTable, prelude::*};
 use diesel_async::RunQueryDsl;
@@ -16,8 +16,8 @@ use crate::{
     },
     util::{
         errors::{IntoRouteError, RouteError},
+        game_auth::SteamAuthForm,
         game_types::{split_x_separated, Character, Leaderboard, League},
-        steam::ticket_auth,
     },
     AppState,
 };
@@ -34,7 +34,6 @@ pub struct SongIdRequest {
 /// Wavebreaker-specific song ID request information
 #[derive(Deserialize)]
 pub struct WavebreakerSongIdReqSection {
-    ticket: String,
     mbid: Option<String>,
     #[serde(rename = "releasembid")]
     release_mbid: Option<String>,
@@ -58,7 +57,6 @@ pub struct SongIdResponse {
 /// - The response fails to serialize
 /// - The song fails to be created/retrieved
 #[instrument(skip_all, err(Debug), fields(
-    player,
     song = payload.song,
     artist = payload.artist,
     league = ?payload.league,
@@ -66,23 +64,15 @@ pub struct SongIdResponse {
     release_mbid = payload.wavebreaker.release_mbid))]
 pub async fn fetch_song_id(
     State(state): State<AppState>,
-    Form(payload): Form<SongIdRequest>,
+    SteamAuthForm { payload, player: _ }: SteamAuthForm<SongIdRequest>,
 ) -> Result<Xml<SongIdResponse>, RouteError> {
     use crate::{
         schema::{extra_song_info::dsl::*, songs::dsl::*},
         util::modifiers::{parse_from_title, remove_from_title},
     };
 
-    let steam_player =
-        ticket_auth(&payload.wavebreaker.ticket, &state.steam_api, &state.redis).await?;
-
     let mut conn = state.db.get().await?;
     let parsed_modifiers = parse_from_title(&payload.song);
-
-    let player = Player::find_by_steam_id(steam_player)
-        .first::<Player>(&mut conn)
-        .await?;
-    tracing::Span::current().record("player", player.id);
 
     // if recording MBID is provided, look it up using that + modifiers from the title
     // else, look up the song by title and artist
@@ -160,7 +150,6 @@ pub async fn fetch_song_id(
 
 #[derive(Deserialize)]
 pub struct SendRideRequest {
-    ticket: String,
     #[serde(rename = "songid")]
     song_id: i32,
     score: i32,
@@ -225,7 +214,6 @@ struct BeatScore {
 /// - Authenticating with Steam fails
 /// - The score fails to be inserted
 #[instrument(skip_all, err(Debug), fields(
-    player,
     song_id = payload.song_id,
     score = payload.score,
     vehicle = ?payload.vehicle,
@@ -234,18 +222,11 @@ struct BeatScore {
     release_mbid = payload.wavebreaker.release_mbid))]
 pub async fn send_ride(
     State(state): State<AppState>,
-    Form(payload): Form<SendRideRequest>,
+    SteamAuthForm { payload, player }: SteamAuthForm<SendRideRequest>,
 ) -> Result<Xml<SendRideResponse>, RouteError> {
     use crate::schema::{players::dsl::*, rivalries::dsl::*, scores::dsl::*, songs::dsl::songs};
 
-    let steam_player = ticket_auth(&payload.ticket, &state.steam_api, &state.redis).await?;
-
     let mut conn = state.db.get().await?;
-    let player: Player = Player::find_by_steam_id(steam_player)
-        .first::<Player>(&mut conn)
-        .await?;
-
-    tracing::Span::current().record("player", player.id);
 
     info!("Score received");
 
@@ -354,7 +335,6 @@ pub async fn send_ride(
 pub struct GetRidesRequest {
     #[serde(rename = "songid")]
     song_id: i32,
-    ticket: String,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -431,24 +411,16 @@ fn create_league_rides(league: League, scores: Vec<ScoreWithPlayer>) -> LeagueRi
 /// - The response fails to serialize
 /// - Authenticating with Steam fails
 #[instrument(skip_all, err(Debug), fields(
-    player,
     song_id = payload.song_id
 ))]
 pub async fn get_rides(
     State(state): State<AppState>,
-    Form(payload): Form<GetRidesRequest>,
+    SteamAuthForm { payload, player }: SteamAuthForm<GetRidesRequest>,
 ) -> Result<Xml<GetRidesResponse>, RouteError> {
     const ALL_LEAGUES: [League; 3] = [League::Casual, League::Pro, League::Elite];
 
-    let steam_player = ticket_auth(&payload.ticket, &state.steam_api, &state.redis).await?;
-
     let mut conn = state.db.get().await?;
 
-    let player: Player = Player::find_by_steam_id(steam_player)
-        .first::<Player>(&mut conn)
-        .await?;
-
-    tracing::Span::current().record("player", player.id);
     info!("Player requesting rides of song");
 
     let mut rival_ids: Vec<i32> = player

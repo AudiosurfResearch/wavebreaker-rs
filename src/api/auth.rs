@@ -59,7 +59,7 @@ pub struct AuthBodySchema {
         (status = INTERNAL_SERVER_ERROR, description = "Miscellaneous error", body = SimpleRouteErrorOutput)
     )
 )]
-#[instrument(skip_all, err(Debug), fields(player))]
+#[instrument(skip_all, err(Debug))]
 async fn auth_return(
     State(state): State<AppState>,
     RawQuery(query): RawQuery,
@@ -84,7 +84,14 @@ async fn auth_return(
         .first(&mut conn)
         .await
         .http_error("Profile not found", StatusCode::NOT_FOUND)?;
-    tracing::Span::current().record("player", player.id);
+
+    sentry::configure_scope(|scope| {
+        scope.set_user(Some(sentry::User {
+            id: Some(player.id.to_string()),
+            username: Some(player.username.to_string()),
+            ..Default::default()
+        }));
+    });
 
     info!("Player {} logged in via Steam OpenID", player.id);
 
