@@ -21,7 +21,7 @@ mod util;
 use std::{io::stdout, sync::Arc};
 
 use anyhow::{anyhow, Context};
-use axum::Router;
+use axum::{body::Body, http::Request, Router};
 use clap::Parser;
 use diesel::pg::Pg;
 use diesel_async::{
@@ -190,6 +190,11 @@ async fn init_state(wavebreaker_config: Config) -> anyhow::Result<AppState> {
 fn make_router(state: AppState) -> Router {
     let (api_router, openapi) = api::routes();
 
+    let mut sentry_http_layer = SentryHttpLayer::new().enable_transaction();
+    if state.config.external.sentry_send_pii.unwrap_or_default() {
+        sentry_http_layer = sentry_http_layer.enable_pii();
+    }
+
     Router::new()
         .nest("/as_steamlogin", routes_steam())
         .nest("//as_steamlogin", routes_steam_doubleslash()) // for that one edge case
@@ -198,8 +203,8 @@ fn make_router(state: AppState) -> Router {
         .merge(Scalar::with_url("/api/docs", openapi))
         .layer(
             ServiceBuilder::new()
-                .layer(NewSentryLayer::new_from_top())
-                .layer(SentryHttpLayer::new().enable_transaction()),
+                .layer(NewSentryLayer::<Request<Body>>::new_from_top())
+                .layer(sentry_http_layer),
         )
         .with_state(state)
 }
