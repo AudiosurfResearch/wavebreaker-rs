@@ -4,7 +4,7 @@ use musicbrainz_rs::{
     entity::{recording::Recording, release::Release, CoverartResponse},
     Fetch, FetchCoverart, Search,
 };
-use tracing::{error, info, instrument, warn};
+use tracing::{info, instrument, warn};
 
 use crate::models::songs::Song;
 
@@ -141,22 +141,34 @@ pub async fn lookup_metadata(
 /// Fetches song metadata using recording and release MBIDs
 ///
 /// # Errors
-/// Fails if no song is found or lookup fails
+/// Fails if lookup fails, returns `None` if it simply couldn't find anything
 #[instrument(skip(client), err)]
 pub async fn lookup_mbid(
     mbid: &str,
     release_mbid: Option<&str>,
     client: &MusicBrainzClient,
-) -> anyhow::Result<MusicBrainzInfo> {
-    let recording = Recording::fetch()
+) -> anyhow::Result<Option<MusicBrainzInfo>> {
+    let recording = match Recording::fetch()
         .id(mbid)
         .with_releases()
         .with_artists()
         .execute_with_client_async(client)
-        .await?;
+        .await
+    {
+        Ok(r) => r,
+        Err(e) => {
+            if e.as_musicbrainz_error()
+                .is_some_and(|err| err.is_not_found())
+            {
+                return Ok(None);
+            } else {
+                return Err(anyhow::anyhow!(e).context("Failed to fetch recording from MBID"));
+            }
+        }
+    };
 
     // get cover from user-supplied release, if present
-    let release = match release_mbid {
+    let release: Option<Release> = match release_mbid {
         Some(release_mbid) => {
             info!("Fetching release from MBID");
             match Release::fetch()
@@ -164,53 +176,82 @@ pub async fn lookup_mbid(
                 .execute_with_client_async(client)
                 .await
             {
-                Ok(release_result) => release_result,
-                Err(_) => {
-                    return Err(anyhow::anyhow!("Failed to fetch release from MBID"));
+                Ok(release_result) => Some(release_result),
+                Err(e) => {
+                    // adapted from https://github.com/RustyNova016/Alistral/blob/7a62b8632d845b5201bccc2dbbd56795b6d35b18/musicbrainz_db_lite/src/models/shared_traits/fetch_and_save.rs#L100
+                    if e.as_musicbrainz_error()
+                        .is_some_and(|err| err.is_not_found())
+                    {
+                        None
+                    } else {
+                        return Err(anyhow::anyhow!(e).context("Failed to fetch release from MBID"));
+                    }
                 }
             }
         }
         None => match recording.releases.clone() {
-            Some(releases) => releases[0].clone(),
-            None => return Err(anyhow::anyhow!("No release found for recording")),
+            Some(releases) => Some(releases[0].clone()),
+            None => None,
         },
     };
 
-    let cover_url = match release
-        .get_coverart()
-        .front()
-        .res_500()
-        .execute_with_client_async(client)
-        .await
-    {
-        Ok(cover_resp) => match cover_resp {
-            CoverartResponse::Json(cover) => Some(cover.images[0].image.clone()),
-            CoverartResponse::Url(url) => Some(url),
-        },
-        Err(e) => {
-            error!("Failed to fetch cover: {:?}", e);
-            None
+    // nested match kinda sucks but and_then doesn't work with async I guess?
+    let cover_url = match release {
+        Some(ref r) => {
+            match r
+                .get_coverart()
+                .front()
+                .res_500()
+                .execute_with_client_async(client)
+                .await
+            {
+                Ok(cover_resp) => match cover_resp {
+                    CoverartResponse::Json(cover) => Some(cover.images[0].image.clone()),
+                    CoverartResponse::Url(url) => Some(url),
+                },
+                Err(e) => {
+                    if e.as_musicbrainz_error()
+                        .is_some_and(|err| err.is_not_found())
+                    {
+                        None
+                    } else {
+                        return Err(anyhow::anyhow!(e).context("Failed to fetch cover art"));
+                    }
+                }
+            }
         }
+        None => None,
     };
     if cover_url.is_some() {
         info!("Found cover {:?}", cover_url);
     }
 
-    let cover_url_small = match release
-        .get_coverart()
-        .front()
-        .res_250()
-        .execute_with_client_async(client)
-        .await
-    {
-        Ok(cover_resp) => match cover_resp {
-            CoverartResponse::Json(cover) => Some(cover.images[0].image.clone()),
-            CoverartResponse::Url(url) => Some(url),
-        },
-        Err(e) => {
-            error!("Failed to fetch small cover: {:?}", e);
-            None
+    let cover_url_small = match release {
+        Some(r) => {
+            match r
+                .get_coverart()
+                .front()
+                .res_250()
+                .execute_with_client_async(client)
+                .await
+            {
+                Ok(cover_resp) => match cover_resp {
+                    CoverartResponse::Json(cover) => Some(cover.images[0].image.clone()),
+                    CoverartResponse::Url(url) => Some(url),
+                },
+                Err(e) => {
+                    if !e
+                        .as_musicbrainz_error()
+                        .is_some_and(|err| err.is_not_found())
+                    {
+                        return Err(anyhow::anyhow!(e).context("Failed to fetch small cover art"));
+                    } else {
+                        None
+                    }
+                }
+            }
         }
+        None => None,
     };
     if cover_url_small.is_some() {
         info!("Found small cover {:?}", cover_url_small);
@@ -238,12 +279,12 @@ pub async fn lookup_mbid(
     #[allow(clippy::cast_possible_wrap)]
     let musicbrainz_length = recording.length.map(|length| length as i32);
 
-    Ok(MusicBrainzInfo {
+    Ok(Some(MusicBrainzInfo {
         cover_url,
         cover_url_small,
         mbid,
         musicbrainz_title,
         musicbrainz_artist,
         musicbrainz_length: musicbrainz_length.unwrap_or_default(),
-    })
+    }))
 }

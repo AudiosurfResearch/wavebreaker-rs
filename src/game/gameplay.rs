@@ -4,7 +4,7 @@ use diesel::{associations::HasTable, prelude::*};
 use diesel_async::RunQueryDsl;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
-use tracing::{error, info, instrument, Span};
+use tracing::{error, info, info_span, instrument, Instrument, Span};
 
 use crate::{
     models::{
@@ -113,21 +113,25 @@ pub async fn fetch_song_id(
             let current_span = tracing::Span::current();
             // rest of this function doesn't depend on MusicBrainz metadata
             // spawned like this so it doesn't get dropped
-            tokio::spawn(async move {
-                if let Err(e) = song_clone
-                    .add_metadata_mbid(
-                        &recording_mbid,
-                        payload.wavebreaker.release_mbid.as_deref(),
-                        &mut conn,
-                        &state.musicbrainz,
-                        &current_span,
-                    )
-                    .await
-                {
-                    sentry::integrations::anyhow::capture_anyhow(&e);
-                    error!("Failed to add metadata for song: {}", e);
+            let span = info_span!("fetch_song_id.enrich_mbid");
+            tokio::spawn(
+                async move {
+                    if let Err(e) = song_clone
+                        .add_metadata_mbid(
+                            &recording_mbid,
+                            payload.wavebreaker.release_mbid.as_deref(),
+                            &mut conn,
+                            &state.musicbrainz,
+                            &current_span,
+                        )
+                        .await
+                    {
+                        sentry::integrations::anyhow::capture_anyhow(&e);
+                        error!("Failed to add metadata for song: {}", e);
+                    }
                 }
-            });
+                .instrument(span),
+            );
 
             Ok(Xml(SongIdResponse {
                 status: "allgood".to_owned(),
@@ -321,22 +325,25 @@ pub async fn send_ride(
     // Add MusicBrainz metadata, if no extra metadata exists already
     // we're doing this here because we need the song length to search for the recording
     // also we're spawning a task so this doesn't block the response for 6 seconds!!
-    // TODO: ...is this the correct way to go about tracing here??
     let current_span = Span::current();
-    tokio::spawn(async move {
-        if let Err(e) = song
-            .auto_add_metadata(
-                payload.song_length * 10,
-                &mut conn,
-                &state.musicbrainz,
-                &current_span,
-            )
-            .await
-        {
-            sentry::integrations::anyhow::capture_anyhow(&e);
-            error!("Failed to add metadata for song: {}", e);
+    let span = info_span!("send_ride.musicbrainz_lookup");
+    tokio::spawn(
+        async move {
+            if let Err(e) = song
+                .auto_add_metadata(
+                    payload.song_length * 10,
+                    &mut conn,
+                    &state.musicbrainz,
+                    &current_span,
+                )
+                .await
+            {
+                sentry::integrations::anyhow::capture_anyhow(&e);
+                error!("Failed to add metadata for song: {}", e);
+            }
         }
-    });
+        .instrument(span),
+    );
 
     // TODO: Implement dethrone notifications
     Ok(Xml(SendRideResponse {
