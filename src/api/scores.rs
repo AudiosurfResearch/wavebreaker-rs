@@ -79,7 +79,7 @@ struct ScoreSearchResult {
         (status = INTERNAL_SERVER_ERROR, description = "Miscellaneous error", body = SimpleRouteErrorOutput)
     )
 )]
-#[instrument(skip(state), err(Debug))]
+#[instrument(skip(state))]
 async fn get_score(
     State(state): State<AppState>,
     Path(id): Path<i32>,
@@ -145,7 +145,7 @@ async fn get_score(
         ("token_jwt" = [])
     )
 )]
-#[instrument(skip(state, session), err(Debug))]
+#[instrument(skip(state, session))]
 async fn delete_score(
     State(state): State<AppState>,
     Path(id): Path<i32>,
@@ -214,7 +214,7 @@ struct GetScoresParams {
         (status = INTERNAL_SERVER_ERROR, description = "Miscellaneous error", body = SimpleRouteErrorOutput)
     )
 )]
-#[instrument(skip(state), err(Debug))]
+#[instrument(skip(state))]
 async fn get_scores(
     State(state): State<AppState>,
     query: Query<GetScoresParams>,
@@ -387,7 +387,7 @@ struct GetRivalScoresParams {
         (status = UNAUTHORIZED, description = "Unauthorized", body = SimpleRouteErrorOutput, content_type = "application/json")
     )
 )]
-#[instrument(skip(state, session), err(Debug))]
+#[instrument(skip(state, session))]
 async fn get_rival_scores(
     State(state): State<AppState>,
     query: Query<GetRivalScoresParams>,

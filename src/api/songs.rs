@@ -80,7 +80,7 @@ struct GetSongParams {
         (status = INTERNAL_SERVER_ERROR, description = "Miscellaneous error", body = SimpleRouteErrorOutput)
     )
 )]
-#[instrument(skip(state), err(Debug))]
+#[instrument(skip(state))]
 async fn get_song(
     State(state): State<AppState>,
     Path(id): Path<i32>,
@@ -127,7 +127,7 @@ async fn get_song(
         ("token_jwt" = [])
     )
 )]
-#[instrument(skip(state, session), err(Debug))]
+#[instrument(skip(state, session))]
 async fn delete_song(
     State(state): State<AppState>,
     Path(id): Path<i32>,
@@ -211,7 +211,7 @@ allow_columns_to_appear_in_same_group_by_clause!(
         (status = INTERNAL_SERVER_ERROR, description = "Miscellaneous error", body = SimpleRouteErrorOutput)
     )
 )]
-#[instrument(skip(state), err(Debug))]
+#[instrument(skip(state))]
 async fn get_top_songs(
     State(state): State<AppState>,
     ValidatedQuery(query): ValidatedQuery<GetTopSongParams>,
@@ -338,7 +338,7 @@ struct ScoreResponse {
         (status = INTERNAL_SERVER_ERROR, description = "Miscellaneous error", body = SimpleRouteErrorOutput)
     )
 )]
-#[instrument(skip(state), err(Debug))]
+#[instrument(skip(state))]
 async fn get_song_scores(
     State(state): State<AppState>,
     Path(id): Path<i32>,
@@ -422,7 +422,7 @@ struct RadioSongResponse {
         (status = INTERNAL_SERVER_ERROR, description = "Miscellaneous error", body = SimpleRouteErrorOutput)
     )
 )]
-#[instrument(skip(state), err(Debug))]
+#[instrument(skip(state))]
 async fn get_radio_songs(
     State(state): State<AppState>,
     query: Query<GetSongParams>,
@@ -518,7 +518,7 @@ struct SongShoutsResponse {
         (status = INTERNAL_SERVER_ERROR, description = "Miscellaneous error", body = SimpleRouteErrorOutput)
     )
 )]
-#[instrument(skip(state), err(Debug))]
+#[instrument(skip(state))]
 async fn get_song_shouts(
     State(state): State<AppState>,
     Path(id): Path<i32>,
@@ -578,7 +578,7 @@ async fn get_song_shouts(
         ("token_jwt" = [])
     )
 )]
-#[instrument(skip(state, session), err(Debug))]
+#[instrument(skip(state, session))]
 async fn update_song_extra_info(
     State(state): State<AppState>,
     Path(id): Path<i32>,
@@ -648,7 +648,7 @@ struct MbidRefreshBody {
         ("token_jwt" = [])
     )
 )]
-#[instrument(skip(state, session), err(Debug))]
+#[instrument(skip(state, session))]
 async fn update_song_extra_info_mbid(
     State(state): State<AppState>,
     Path(id): Path<i32>,
@@ -703,7 +703,7 @@ async fn update_song_extra_info_mbid(
         (status = INTERNAL_SERVER_ERROR, description = "Miscellaneous error", body = SimpleRouteErrorOutput)
     )
 )]
-#[instrument(skip(state), err(Debug))]
+#[instrument(skip(state))]
 async fn get_song_permissions(
     State(state): State<AppState>,
     Path(id): Path<i32>,

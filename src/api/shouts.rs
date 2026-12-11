@@ -34,7 +34,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         ("token_jwt" = [])
     )
 )]
-#[instrument(skip(state, session), err(Debug))]
+#[instrument(skip(state, session))]
 async fn delete_shout(
     State(state): State<AppState>,
     session: Session,

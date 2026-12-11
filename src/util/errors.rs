@@ -243,7 +243,7 @@ where
         );
 
         if let Some(ref error) = self.error {
-            if status == StatusCode::INTERNAL_SERVER_ERROR {
+            if status.is_server_error() {
                 sentry::integrations::anyhow::capture_anyhow(&error);
             }
         }

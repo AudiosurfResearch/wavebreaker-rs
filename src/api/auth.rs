@@ -35,7 +35,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         (status = 308, description = "Redirect to Steam", body = ())
     )
 )]
-#[instrument(skip_all, err(Debug))]
+#[instrument(skip_all)]
 async fn auth_login(State(state): State<AppState>) -> Result<Redirect, RouteError> {
     Ok(Redirect::permanent(state.steam_openid.get_redirect_url()))
 }
@@ -59,7 +59,7 @@ pub struct AuthBodySchema {
         (status = INTERNAL_SERVER_ERROR, description = "Miscellaneous error", body = SimpleRouteErrorOutput)
     )
 )]
-#[instrument(skip_all, err(Debug))]
+#[instrument(skip_all)]
 async fn auth_return(
     State(state): State<AppState>,
     RawQuery(query): RawQuery,
@@ -116,7 +116,7 @@ async fn auth_return(
         ("token_jwt" = [])
     )
 )]
-#[instrument(skip_all, err(Debug))]
+#[instrument(skip_all)]
 async fn auth_logout(State(state): State<AppState>, session: Session) -> Result<(), RouteError> {
     delete_session(&session.token, &state.redis).await?;
     Ok(())
@@ -135,7 +135,7 @@ async fn auth_logout(State(state): State<AppState>, session: Session) -> Result<
         ("token_jwt" = [])
     )
 )]
-#[instrument(skip_all, err(Debug))]
+#[instrument(skip_all)]
 async fn auth_logout_all(
     State(state): State<AppState>,
     session: Session,

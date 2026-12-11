@@ -88,7 +88,7 @@ struct GetPlayerParams {
         (status = INTERNAL_SERVER_ERROR, description = "Miscellaneous error", body = SimpleRouteErrorOutput)
     )
 )]
-#[instrument(skip(state), err(Debug))]
+#[instrument(skip(state))]
 async fn get_player(
     State(state): State<AppState>,
     Path(id): Path<i32>,
@@ -138,7 +138,7 @@ async fn get_player(
         ("token_jwt" = [])
     )
 )]
-#[instrument(skip(state, session), err(Debug))]
+#[instrument(skip(state, session))]
 async fn get_self(
     State(state): State<AppState>,
     session: Session,
@@ -212,7 +212,7 @@ struct GetRankingsParams {
         (status = INTERNAL_SERVER_ERROR, description = "Miscellaneous error", body = SimpleRouteErrorOutput)
     )
 )]
-#[instrument(skip(state), err(Debug))]
+#[instrument(skip(state))]
 async fn get_player_rankings(
     State(state): State<AppState>,
     query: Query<GetRankingsParams>,

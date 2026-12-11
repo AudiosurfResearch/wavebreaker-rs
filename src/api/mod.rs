@@ -86,7 +86,7 @@ struct ServerStats {
         (status = INTERNAL_SERVER_ERROR, description = "Miscellaneous error", body = SimpleRouteErrorOutput)
     )
 )]
-#[instrument(skip_all, err(Debug))]
+#[instrument(skip_all, err(Debug))] // we can keep the err(Debug) here since this should ideally NEVER fail and can't really hit a 4xx
 async fn stats(State(state): State<AppState>) -> Result<Json<ServerStats>, RouteError> {
     use crate::schema::{players, scores, songs};
 

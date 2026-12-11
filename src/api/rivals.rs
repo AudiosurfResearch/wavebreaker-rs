@@ -44,7 +44,7 @@ struct RivalryResponse {
         ("token_jwt" = [])
     ))
 ]
-#[instrument(skip(state, session), err(Debug))]
+#[instrument(skip(state, session))]
 async fn get_own_rivals(
     State(state): State<AppState>,
     session: Session,
@@ -85,7 +85,7 @@ struct ModifyRivalRequest {
         ("token_jwt" = [])
     ))
 ]
-#[instrument(skip(state, session), err(Debug))]
+#[instrument(skip(state, session))]
 async fn add_rival(
     State(state): State<AppState>,
     session: Session,
@@ -141,7 +141,7 @@ async fn add_rival(
         ("token_jwt" = [])
     ))
 ]
-#[instrument(skip(state, session), err(Debug))]
+#[instrument(skip(state, session))]
 async fn remove_rival(
     State(state): State<AppState>,
     session: Session,
