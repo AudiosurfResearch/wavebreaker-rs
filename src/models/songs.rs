@@ -5,7 +5,7 @@ use meilisearch_sdk::client::Client as MeiliClient;
 use musicbrainz_rs::client::MusicBrainzClient;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
-use tracing::{debug, info, instrument};
+use tracing::{debug, info, instrument, Span};
 use utoipa::ToSchema;
 
 use crate::{
@@ -249,12 +249,14 @@ impl Song {
     ///
     /// # Errors
     /// Fails on database error or if the MusicBrainz lookup fails.
+    #[instrument(skip(conn, musicbrainz), follows_from = [cause])]
     pub async fn add_metadata_mbid(
         &self,
         mbid: &str,
         release_mbid: Option<&str>,
         conn: &mut AsyncPgConnection,
         musicbrainz: &MusicBrainzClient,
+        cause: &Span,
     ) -> anyhow::Result<()> {
         use crate::util::musicbrainz::lookup_mbid;
 

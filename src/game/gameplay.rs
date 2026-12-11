@@ -4,7 +4,7 @@ use diesel::{associations::HasTable, prelude::*};
 use diesel_async::RunQueryDsl;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
-use tracing::{error, info, instrument, Instrument, Span};
+use tracing::{error, info, instrument, Span};
 
 use crate::{
     models::{
@@ -114,15 +114,19 @@ pub async fn fetch_song_id(
             // rest of this function doesn't depend on MusicBrainz metadata
             // spawned like this so it doesn't get dropped
             tokio::spawn(async move {
-                let _ = song_clone
+                if let Err(e) = song_clone
                     .add_metadata_mbid(
                         &recording_mbid,
                         payload.wavebreaker.release_mbid.as_deref(),
                         &mut conn,
                         &state.musicbrainz,
+                        &current_span,
                     )
-                    .instrument(current_span)
-                    .await;
+                    .await
+                {
+                    sentry::integrations::anyhow::capture_anyhow(&e);
+                    error!("Failed to add metadata for song: {}", e);
+                }
             });
 
             Ok(Xml(SongIdResponse {

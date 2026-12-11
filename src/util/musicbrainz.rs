@@ -30,6 +30,11 @@ pub async fn lookup_metadata(
     duration: i32,
     client: &MusicBrainzClient,
 ) -> anyhow::Result<Option<MusicBrainzInfo>> {
+    if song.artist == "unknown" || song.title == "unknown" || song.artist == "unknown artist" {
+        info!("Bailing because either artist or song title are unknown!");
+        return Ok(None);
+    }
+
     let query = format!(
         "query=(recording:\"{}\" OR alias:\"{0}\") AND artist:\"{}\" AND dur:\"[{} TO {}]\"",
         song.title,
