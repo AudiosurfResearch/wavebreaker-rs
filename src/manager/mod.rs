@@ -4,7 +4,10 @@ use diesel_async::RunQueryDsl;
 use fred::prelude::*;
 use tracing::instrument;
 
-use crate::{models::players::AccountType, AppState};
+use crate::{
+    models::{extra_song_info::ExtraSongInfo, players::AccountType},
+    AppState,
+};
 
 #[derive(Parser, Debug)]
 #[command(version, about, long_about = None)]
@@ -51,6 +54,9 @@ pub enum Command {
     },
     DumpOpenApi {
         file_path: String,
+    },
+    LockMistags {
+        song_to_lock: i32,
     },
 }
 
@@ -248,6 +254,19 @@ pub async fn parse_command(command: &Command, state: AppState) -> anyhow::Result
             let (_, openapi) = crate::api::routes();
             let openapi_json = openapi.to_pretty_json()?;
             std::fs::write(file_path, openapi_json)?;
+
+            Ok(())
+        }
+        Command::LockMistags { song_to_lock } => {
+            use crate::schema::extra_song_info::dsl::*;
+
+            let mut conn = state.db.get().await?;
+
+            let to_mark: ExtraSongInfo = extra_song_info
+                .filter(song_id.eq(song_to_lock))
+                .first::<ExtraSongInfo>(&mut conn)
+                .await?;
+            to_mark.lock_mistags(&mut conn).await?;
 
             Ok(())
         }

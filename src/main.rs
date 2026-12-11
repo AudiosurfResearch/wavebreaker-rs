@@ -277,8 +277,6 @@ fn main() -> anyhow::Result<()> {
         .enable_all()
         .build()?
         .block_on(async {
-            let sched = JobScheduler::new().await?;
-
             let state = init_state(wavebreaker_config.clone()).await?;
 
             // Parse CLI arguments
@@ -294,6 +292,8 @@ fn main() -> anyhow::Result<()> {
                 .await
                 .context("Listener should always be able to listen!")?;
             info!("Listening on {}", &state.config.main.address);
+
+            let sched = JobScheduler::new().await?;
 
             if state.meilisearch.is_some() {
                 let client = state.meilisearch.clone();

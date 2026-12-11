@@ -95,6 +95,29 @@ impl Default for ExtraSongInfo {
     }
 }
 
+impl ExtraSongInfo {
+    /// Removes all MusicBrainz info and enables the mistag lock to prevent future auto-tags
+    pub async fn lock_mistags(&self, conn: &mut AsyncPgConnection) -> QueryResult<ExtraSongInfo> {
+        use crate::schema::extra_song_info::dsl::*;
+
+        diesel::update(extra_song_info)
+            .filter(id.eq(self.id))
+            .set((
+                cover_url.eq(None::<String>),
+                cover_url_small.eq(None::<String>),
+                mbid.eq(None::<String>),
+                musicbrainz_title.eq(None::<String>),
+                musicbrainz_artist.eq(None::<String>),
+                musicbrainz_length.eq(None::<i32>),
+                mistag_lock.eq(true),
+                aliases_artist.eq(None::<Vec<String>>),
+                aliases_title.eq(None::<Vec<String>>),
+            ))
+            .get_result(conn)
+            .await
+    }
+}
+
 /// Used for inserting additional metadata from [MusicBrainz](https://musicbrainz.org).
 #[derive(
     Insertable, AsChangeset, PartialEq, Eq, Debug, Default, ToSchema, Serialize, Deserialize,
